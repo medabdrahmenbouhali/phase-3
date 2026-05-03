@@ -1,0 +1,12 @@
+.env
+
+# Local extraction inputs and append-only uploaded extraction stores
+data/source/*
+!data/source/.gitkeep
+data/uploaded_extractions.jsonl
+data/uploaded_normalized.csv
+
+# Python/runtime noise
+__pycache__/
+*.py[cod]
+.pytest_cache/

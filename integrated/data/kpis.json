@@ -1,0 +1,13 @@
+{
+  "total_energy_kwh": 110145899.92,
+  "total_co2_kg": 29676124.55,
+  "grid_kwh": 34022841.1,
+  "trigen_kwh": 5228270.0,
+  "gas_kwh": 62864984.34,
+  "grid_pct": 30.9,
+  "trigen_pct": 4.7,
+  "gas_pct": 57.1,
+  "self_consumption_ratio": 0.0475,
+  "anomaly_count": 633,
+  "record_count": 16356
+}

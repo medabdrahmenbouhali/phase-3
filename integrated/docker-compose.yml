@@ -1,0 +1,101 @@
+# ---------------------------------------------------------
+#  ReTechFusion — Full Pipeline
+#  Start everything: docker compose up
+#  Dashboard: http://localhost:8501
+#  IoT API:   http://localhost:8000
+# ---------------------------------------------------------
+
+services:
+
+  # -- IoT Server (Part 1 compatible) ----------------------
+  server:
+    build:
+      context: ./server
+    container_name: reteq_server
+    ports:
+      - "8001:8000"
+    environment:
+      - IOT_SERVER_HOST=0.0.0.0
+      - IOT_SERVER_PORT=8000
+      - IOT_DATA_DIR=/data
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/iot/health')" ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # -- Data Extraction (Phase A) ---------------------------
+  # Runs extract_data.py on the raw data files (Excel, PDF, images)
+  # Produces /data/gemini_extraction_output.json
+  extraction:
+    build:
+      context: ./pipeline
+    container_name: reteq_extraction
+    profiles:
+      - extraction
+    environment:
+      - CLAUDE_API_KEY=${CLAUDE_API_KEY}
+      - CLAUDE_MODEL=${CLAUDE_MODEL:-claude-haiku-4-5-20251001}
+      - DATA_SOURCE_DIR=/data/source
+      - EXTRACTION_OUTPUT=/data/gemini_extraction_output.json
+    volumes:
+      - ./data:/data
+      - ./data/source:/data/source:ro
+    restart: "no"
+    command: >
+      python extract_data.py
+        --data-dir /data/source
+        --output /data/gemini_extraction_output.json
+
+  # -- Data Pipeline (Track A -> Track B -> normalized CSV) -
+  pipeline:
+    build:
+      context: ./pipeline
+    container_name: reteq_pipeline
+    environment:
+      - PIPELINE_OUTPUT=/data/normalized.csv
+      - PIPELINE_KPI_OUTPUT=/data/kpis.json
+      - TRACK_A_INPUT=/data/track_a_output.jsonl
+    volumes:
+      - ./data:/data
+    restart: "no"
+    command: >
+      sh -c "
+        if [ -f /data/gemini_extraction_output.json ]; then
+          echo '[pipeline] Phase A extraction JSON found -- converting + running pipeline';
+          python main.py --phase-a-json /data/gemini_extraction_output.json --output /data/normalized.csv;
+        elif [ -f /data/track_a_output.jsonl ]; then
+          echo '[pipeline] Track A JSONL found -- running pipeline';
+          python main.py --input /data/track_a_output.jsonl --output /data/normalized.csv;
+        else
+          echo '[pipeline] No Track A input found -- generating 60-day mock data';
+          python main.py --output /data/normalized.csv;
+        fi
+      "
+
+  # -- Streamlit Dashboard (Track C) -----------------------
+  dashboard:
+    build:
+      context: .
+      dockerfile: ./dashboard/Dockerfile
+    container_name: reteq_dashboard
+    ports:
+      - "8501:8501"
+    environment:
+      - NORMALIZED_DATA_PATH=/data/normalized.csv
+      - KPI_PATH=/data/kpis.json
+      - CLAUDE_API_KEY=${CLAUDE_API_KEY}
+    volumes:
+      - ./data:/data
+    depends_on:
+      - pipeline
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health')" ]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+
